@@ -35,3 +35,20 @@ def test_search_and_feed_include_paper_metadata(monkeypatch):
         assert (empty.abstract, empty.journal, empty.keywords, empty.mesh, empty.n_authors, empty.doi) == (
             "", None, [], [], None, None
         )
+
+
+def test_feed_uses_indexed_collection_day_and_excludes_outlier(monkeypatch):
+    latest = datetime.date(2024, 2, 16)
+    idx = InvertedIndex()
+    idx.add([
+        Document(doc_id="1", title="Heart study", abstract="", date=latest, mesh=[], meta={}),
+        Document(doc_id="2", title="Heart outlier", abstract="", date=datetime.date(2026, 10, 24), mesh=[], meta={}),
+        Document(doc_id="3", title="Heart old", abstract="", date=latest - datetime.timedelta(days=14), mesh=[], meta={}),
+    ])
+    idx.files = {"2024-02-16.jsonl.gz", "not-a-date.jsonl.gz"}
+    assert api.latest_collection_day(idx) == latest
+    monkeypatch.setattr(api.app.state, "engine", api.Engine(idx, [], {}), raising=False)
+    monkeypatch.setattr(api.app.state, "latest", api.latest_collection_day(idx), raising=False)
+    monkeypatch.setattr(api, "get_alert", lambda _: Alert(id=1, query="heart", created_at="2024-02-16T00:00:00Z"))
+    feed = api.alert_feed(alert_id=1, limit=20, since=None)
+    assert [result.pmid for result in feed.results] == ["1"]

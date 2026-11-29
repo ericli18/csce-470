@@ -13,9 +13,21 @@ from scorer import load_mesh, search
 
 DB_PATH = Path(__file__).resolve().parent / "data" / "alerts.db"
 
-# The data stops at a fixed date, so "new papers" means the last FEED_DAYS
-# days of data rather than the days since the alert was created.
+# The feed uses the last FEED_DAYS collection days, not the current date.
 FEED_DAYS = 14
+
+
+def latest_collection_day(index: InvertedIndex) -> datetime.date | None:
+    """Find the newest indexed daily file, ignoring non-date file names."""
+    days = []
+    for name in index.files:
+        if not name.endswith(".jsonl.gz"):
+            continue
+        try:
+            days.append(datetime.date.fromisoformat(name.removesuffix(".jsonl.gz")))
+        except ValueError:
+            continue
+    return max(days, default=None)
 
 
 def db() -> sqlite3.Connection:
@@ -53,7 +65,7 @@ class Engine:
 async def lifespan(app: FastAPI):
     init_db()
     app.state.engine = Engine.load()
-    app.state.latest = max(app.state.engine.index.dates, default=None)
+    app.state.latest = latest_collection_day(app.state.engine.index)
     yield
 
 
@@ -160,8 +172,10 @@ def alert_feed(
     ),
 ):
     alert = get_alert(alert_id)
+    until = None
     if since is None and app.state.latest is not None:
-        since = app.state.latest - datetime.timedelta(days=FEED_DAYS)
+        since = app.state.latest - datetime.timedelta(days=FEED_DAYS - 1)
+        until = app.state.latest
     return search_papers(
-        q=alert.query, limit=limit, since=since, until=None, mesh=True, use_rerank=True
+        q=alert.query, limit=limit, since=since, until=until, mesh=True, use_rerank=True
     )
