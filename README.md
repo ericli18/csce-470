@@ -60,9 +60,20 @@ current day. To check the last 7 completed UTC days for missing files instead:
 uv run --directory src python refresh.py --recent-days 7
 ```
 
-This does not run on a schedule yet. Only run one refresh at a time. A running
-API checks for a new index every 30 seconds and reloads it after a successful
-update; if loading fails, it keeps the previous index and retries. If an interrupted index swap
+For automatic updates, run the collector in a separate terminal:
+
+```sh
+uv run --directory src python collector_service.py
+```
+
+It checks the last 14 completed UTC days on startup and every six hours, and
+retries failures after 15 minutes. It runs only while that process is running;
+press Ctrl+C to stop after the current refresh. Use `--help` for options. The
+collector and `refresh.py` share a lock to prevent overlapping refreshes. Do
+not run the older collector or indexer commands at the same time as either.
+This uses POSIX file locking (macOS/Linux). A running API checks for a new
+index every 30 seconds and reloads it after a successful update; if loading
+fails, it keeps the previous index and retries. If an interrupted index swap
 leaves an `index.previous` directory, the next run restores it when the index
 is missing, or asks you to inspect and remove the backup if both exist.
 

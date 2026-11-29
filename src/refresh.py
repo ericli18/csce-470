@@ -2,8 +2,10 @@
 
 import argparse
 import datetime as dt
+import fcntl
 import shutil
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from indexer.index import INDEX_DIR, InvertedIndex
@@ -11,9 +13,36 @@ from indexer.normalize import RAW_DIR
 from scripts import collect_pubmed
 
 
+@contextmanager
+def refresh_lock(index_dir: Path):
+    """A non-blocking OS lock shared by manual and scheduled refreshes."""
+    index_dir.parent.mkdir(parents=True, exist_ok=True)
+    with (index_dir.parent / "refresh.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("another refresh is already running") from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def completed_range(days: int, today: dt.date | None = None) -> tuple[dt.date, dt.date]:
+    if not 1 <= days <= 365:
+        raise ValueError("days must be between 1 and 365")
+    end = (today or dt.datetime.now(dt.UTC).date()) - dt.timedelta(days=1)
+    return end - dt.timedelta(days=days - 1), end
+
+
 def refresh(start: dt.date, end: dt.date, raw_dir: Path = RAW_DIR, index_dir: Path = INDEX_DIR):
     if start > end:
         raise ValueError("start date must be on or before end date")
+    with refresh_lock(index_dir):
+        _refresh(start, end, raw_dir, index_dir)
+
+
+def _refresh(start: dt.date, end: dt.date, raw_dir: Path, index_dir: Path):
 
     # A previous interruption between the two directory renames leaves the
     # old index here; restore it before doing any work.
@@ -66,8 +95,7 @@ def main():
     if args.recent_days is not None:
         if args.start or args.end or not 1 <= args.recent_days <= 365:
             parser.error("--recent-days requires a number from 1 to 365 and no dates")
-        args.end = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)
-        args.start = args.end - dt.timedelta(days=args.recent_days - 1)
+        args.start, args.end = completed_range(args.recent_days)
     elif args.start is None or args.end is None:
         parser.error("provide both dates or --recent-days")
     if args.start > args.end:

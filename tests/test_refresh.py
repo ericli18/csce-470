@@ -63,3 +63,13 @@ def test_recent_days_chooses_completed_utc_days(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["refresh.py", "--recent-days", "3"])
     refresh.main()
     assert calls == [(dt.date(2026, 11, 25), dt.date(2026, 11, 27))]
+
+
+def test_refresh_lock_rejects_overlap_and_releases(tmp_path):
+    index = tmp_path / "index"
+    with refresh.refresh_lock(index):
+        with pytest.raises(RuntimeError, match="already running"):
+            with refresh.refresh_lock(index):
+                pass
+    with refresh.refresh_lock(index):
+        pass
