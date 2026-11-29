@@ -1,16 +1,6 @@
 import type { Result } from '@/api'
 
-// The API's Result plus fields the mock pulls from the raw PubMed records.
-// The real API doesn't return these yet; they're optional so live search
-// results (which lack them) still render.
-export type Paper = Result & {
-  journal?: string
-  abstract?: string
-  keywords?: string[]
-  mesh?: string[]
-  n_authors?: number
-  doi?: string | null
-}
+export type Paper = Result
 
 export type Inbox = {
   id: number
@@ -51,7 +41,7 @@ export const longDate = (d: string) =>
 /** PubMed journal names are often lowercase ("The Journal of nutrition"). */
 export const journalName = (p: Paper) => {
   const j = p.journal?.split(' : ')[0].split(' = ')[0]
-  return j ? j.charAt(0).toUpperCase() + j.slice(1) : 'PubMed'
+  return j ? j.charAt(0).toUpperCase() + j.slice(1) : 'Journal unavailable'
 }
 
 /** Start of the abstract, for the list preview. */

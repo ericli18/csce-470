@@ -34,6 +34,12 @@ class Result(BaseModel):
     score: float
     pub_types: list[str]
     url: str
+    abstract: str = ""
+    journal: str | None = None
+    keywords: list[str] = Field(default_factory=list)
+    mesh: list[str] = Field(default_factory=list)
+    n_authors: int | None = None
+    doi: str | None = None
 
 
 class SearchResponse(BaseModel):

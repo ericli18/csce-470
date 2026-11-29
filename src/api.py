@@ -103,6 +103,12 @@ def search_papers(
                 score=round(score, 4),
                 pub_types=f.get("pub_types", []),
                 url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+                abstract=f.get("abstract", ""),
+                journal=f.get("journal"),
+                keywords=f.get("keywords", []),
+                mesh=sorted(f.get("mesh", [])),
+                n_authors=f.get("n_authors"),
+                doi=f.get("doi"),
             )
         )
     return SearchResponse(query=q, total=len(matches), results=out)

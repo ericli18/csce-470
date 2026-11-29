@@ -117,7 +117,7 @@ export function PaperView({
 
           <section className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Abstract</h3>
-            <p className="leading-relaxed text-pretty whitespace-pre-line">{paper.abstract || '—'}</p>
+            <p className="leading-relaxed text-pretty whitespace-pre-line">{paper.abstract || 'No abstract available.'}</p>
           </section>
 
           {!!paper.keywords?.length && <TermList title="Keywords" terms={paper.keywords} />}
