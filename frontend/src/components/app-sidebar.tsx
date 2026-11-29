@@ -48,7 +48,7 @@ type Props = {
   starredCount: number
   dark: boolean
   onToggleDark: () => void
-  onCreateAlert: (query: string) => void
+  onCreateAlert: (query: string) => Promise<void>
   onDeleteAlert: (id: number) => void
 }
 

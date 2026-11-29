@@ -1,5 +1,4 @@
 import type { Result } from '@/api'
-import mock from '@/mock/alerts.json'
 
 // The API's Result plus fields the mock pulls from the raw PubMed records.
 // The real API doesn't return these yet; they're optional so live search
@@ -19,24 +18,6 @@ export type Inbox = {
   created_at: string
   total: number
   papers: Paper[]
-}
-
-/** Start of the "new papers" window the mock results were fetched with. */
-export const FEED_SINCE: string = mock.since
-
-export function mockInboxes(): Inbox[] {
-  return mock.alerts.map((a) => ({
-    id: a.id,
-    query: a.query,
-    created_at: a.created_at,
-    total: a.total,
-    papers: a.results as Paper[],
-  }))
-}
-
-/** PMIDs that start out read, so the mock has a mix of read and unread. */
-export function initialRead(inboxes: Inbox[]): Set<string> {
-  return new Set(inboxes.flatMap((i) => i.papers.slice(-6).map((p) => p.pmid)))
 }
 
 // Publication types worth calling out, strongest evidence first.
