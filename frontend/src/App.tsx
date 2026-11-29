@@ -250,7 +250,7 @@ function App() {
     title = currentInbox.query
     subtitle = loading.has(currentInbox.id)
       ? 'Searching for new papers…'
-      : `${unreadIn(currentInbox)} unread · ${currentInbox.total.toLocaleString()} matches in the 14 days before the latest indexed paper`
+      : `${unreadIn(currentInbox)} unread · ${currentInbox.total.toLocaleString()} matches in the 14 days ending on the latest indexed collection day`
   }
 
   const list = (

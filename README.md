@@ -41,6 +41,26 @@ Startup takes about 10 seconds. API docs are at http://127.0.0.1:8000/docs.
 curl 'http://127.0.0.1:8000/search?q=effects+of+creatine+on+human+bodies&limit=5'
 ```
 
+## Refresh PubMed papers
+
+Stop the API before updating the index. To collect an inclusive date range and
+index all downloaded daily files, run from the repository root:
+
+```sh
+uv run --directory src python refresh.py 2026-10-26 2026-10-27
+uv run --directory src uvicorn api:app --reload
+```
+
+The dates above are examples: choose the dates you need. The collector skips
+daily files already present, and the indexer skips files already indexed, so
+rerunning the same range resumes an interrupted collection. Existing daily
+files are not refreshed or corrected, so collect completed days rather than the
+current day. This does not run on a schedule yet.
+Only run one refresh at a time; restart the API after it finishes because the
+index and paper metadata are loaded at startup. If an interrupted index swap
+leaves an `index.previous` directory, the next run restores it when the index
+is missing, or asks you to inspect and remove the backup if both exist.
+
 ## Run the frontend
 
 You need Node 20+. Start the API first (see above), then in another terminal:
