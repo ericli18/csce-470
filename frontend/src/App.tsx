@@ -9,6 +9,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { type Inbox, type Paper } from '@/lib/papers'
+import { mergePapers, readSavedPapers, SAVED_PAPERS_KEY } from '@/lib/saved-papers'
 
 function useSet(key: string) {
   const [set, setSet] = useState<Set<string>>(() => {
@@ -73,6 +74,10 @@ function App() {
   const [read, toggleRead] = useSet('alertr.read')
   const [starred, toggleStar] = useSet('alertr.starred')
   const [archived, toggleArchived] = useSet('alertr.archived')
+  const [savedPapers, setSavedPapers] = useState<Item[]>(() => {
+    try { return readSavedPapers(localStorage) } catch { return [] }
+  })
+  const [storageError, setStorageError] = useState(false)
   const [dark, toggleDark] = useDarkMode()
   const isMobile = useIsMobile()
 
@@ -121,6 +126,31 @@ function App() {
     return out.sort((a, b) => b.paper.date.localeCompare(a.paper.date) || b.paper.score - a.paper.score)
   }, [inboxes])
 
+  // Preserve papers saved before snapshots were introduced, when still in a feed.
+  useEffect(() => {
+    setSavedPapers((previous) => {
+      const known = new Set(previous.map((item) => item.paper.pmid))
+      const missing = everything.filter((item) =>
+        (starred.has(item.paper.pmid) || archived.has(item.paper.pmid)) && !known.has(item.paper.pmid),
+      )
+      return missing.length ? [...previous, ...missing] : previous
+    })
+  }, [everything, starred, archived])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_PAPERS_KEY, JSON.stringify(savedPapers))
+      setStorageError(false)
+    } catch {
+      setStorageError(true)
+    }
+  }, [savedPapers])
+
+  const library = useMemo(() => mergePapers(everything, savedPapers), [everything, savedPapers])
+  const remember = (item: Item) => setSavedPapers((previous) => [
+    ...previous.filter((saved) => saved.paper.pmid !== item.paper.pmid), item,
+  ])
+
   const currentInbox = view.kind === 'alert' ? inboxes.find((i) => i.id === view.id) : undefined
 
   const items = useMemo(() => {
@@ -133,9 +163,9 @@ function App() {
         alertQuery: currentInbox!.query,
       }))
     } else if (view.kind === 'starred') {
-      list = everything.filter((i) => starred.has(i.paper.pmid))
+      list = library.filter((i) => starred.has(i.paper.pmid))
     } else {
-      list = everything
+      list = library
     }
     list = list.filter((i) => view.kind === 'archived' ? archived.has(i.paper.pmid) : !archived.has(i.paper.pmid))
     // Keep the open paper in the Unread list even though opening marks it read.
@@ -146,13 +176,13 @@ function App() {
         [p.title, p.abstract, p.journal, ...(p.keywords ?? [])].some((s) => s?.toLowerCase().includes(q)),
       )
     return list
-  }, [view, currentInbox, everything, starred, archived, filter, read, selected, query])
+  }, [view, currentInbox, library, starred, archived, filter, read, selected, query])
 
   const unreadIn = useCallback(
     (inbox: Inbox) => inbox.papers.filter((p) => !read.has(p.pmid) && !archived.has(p.pmid)).length,
     [read, archived],
   )
-  const totalUnread = everything.filter((i) => !read.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
+  const totalUnread = library.filter((i) => !read.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
 
   const index = items.findIndex((i) => i.paper.pmid === selected)
   const current = index >= 0 ? items[index] : null
@@ -175,8 +205,15 @@ function App() {
   function archive() {
     if (!current) return
     const next = items[index + 1] ?? items[index - 1]
+    remember(current)
     toggleArchived(current.paper.pmid, view.kind !== 'archived')
     open(next && next.paper.pmid !== current.paper.pmid ? next.paper.pmid : null)
+  }
+
+  function star() {
+    if (!current) return
+    remember(current)
+    toggleStar(current.paper.pmid)
   }
 
   async function createAlert(q: string) {
@@ -201,11 +238,11 @@ function App() {
   let subtitle = `${totalUnread} unread across ${inboxes.length} alerts`
   if (view.kind === 'starred') {
     title = 'Starred'
-    const count = everything.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
-    subtitle = `${count} starred ${count === 1 ? 'paper' : 'papers'} in current feeds`
+    const count = library.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
+    subtitle = `${count} starred ${count === 1 ? 'paper' : 'papers'}`
   } else if (view.kind === 'archived') {
     title = 'Archived'
-    subtitle = 'Archived papers in current feeds'
+    subtitle = 'Saved archived papers'
   } else if (currentInbox) {
     title = currentInbox.query
     subtitle = loading.has(currentInbox.id)
@@ -227,7 +264,7 @@ function App() {
       onFilterChange={setFilter}
       search={query}
       onSearchChange={setQuery}
-      loading={initialLoading || (currentInbox ? loading.has(currentInbox.id) : loading.size > 0)}
+      loading={view.kind === 'starred' || view.kind === 'archived' ? false : initialLoading || (currentInbox ? loading.has(currentInbox.id) : loading.size > 0)}
       error={currentInbox && feedErrors[currentInbox.id] ? 'Could not load this feed.' : undefined}
       onRetry={currentInbox && feedErrors[currentInbox.id] ? () => { void loadFeed(currentInbox.id) } : undefined}
     />
@@ -240,7 +277,7 @@ function App() {
       starred={current ? starred.has(current.paper.pmid) : false}
       archived={view.kind === 'archived'}
       onToggleRead={() => current && toggleRead(current.paper.pmid)}
-      onToggleStar={() => current && toggleStar(current.paper.pmid)}
+      onToggleStar={star}
       onArchive={archive}
       onPrev={index > 0 ? () => open(items[index - 1].paper.pmid) : undefined}
       onNext={index >= 0 && index < items.length - 1 ? () => open(items[index + 1].paper.pmid) : undefined}
@@ -257,7 +294,7 @@ function App() {
           onViewChange={changeView}
           unread={unreadIn}
           totalUnread={totalUnread}
-          starredCount={everything.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length}
+          starredCount={library.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length}
           dark={dark}
           onToggleDark={toggleDark}
           onCreateAlert={createAlert}
@@ -265,6 +302,7 @@ function App() {
         />
         <SidebarInset className="min-w-0 overflow-hidden">
           {error && <div role="alert" className="px-4 py-2 text-sm text-destructive">{error}</div>}
+          {storageError && <div role="alert" className="px-4 py-2 text-sm text-destructive">Saved papers cannot be stored in this browser; changes may be lost when you reload.</div>}
           {!currentInbox && Object.entries(feedErrors).some(([id, failed]) => failed && inboxes.some((i) => i.id === Number(id))) && (
             <div role="alert" className="px-4 py-2 text-sm text-destructive">Some feeds could not be loaded. Select an alert to retry.</div>
           )}
