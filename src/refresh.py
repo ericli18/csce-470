@@ -54,14 +54,22 @@ def refresh(start: dt.date, end: dt.date, raw_dir: Path = RAW_DIR, index_dir: Pa
             raise
         if had_index:
             shutil.rmtree(backup)
-    print("Index saved. Restart the API to load the updated data.")
+    print("Index saved. A running API will load it automatically.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("start", type=dt.date.fromisoformat, help="first Entrez date (YYYY-MM-DD)")
-    parser.add_argument("end", type=dt.date.fromisoformat, help="last Entrez date, inclusive (YYYY-MM-DD)")
+    parser.add_argument("start", nargs="?", type=dt.date.fromisoformat, help="first Entrez date (YYYY-MM-DD)")
+    parser.add_argument("end", nargs="?", type=dt.date.fromisoformat, help="last Entrez date, inclusive (YYYY-MM-DD)")
+    parser.add_argument("--recent-days", type=int, help="check the last 1 to 365 completed UTC days")
     args = parser.parse_args()
+    if args.recent_days is not None:
+        if args.start or args.end or not 1 <= args.recent_days <= 365:
+            parser.error("--recent-days requires a number from 1 to 365 and no dates")
+        args.end = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)
+        args.start = args.end - dt.timedelta(days=args.recent_days - 1)
+    elif args.start is None or args.end is None:
+        parser.error("provide both dates or --recent-days")
     if args.start > args.end:
         parser.error("start date must be on or before end date")
     refresh(args.start, args.end)

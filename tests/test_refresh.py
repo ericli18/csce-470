@@ -1,6 +1,7 @@
 import datetime as dt
 import gzip
 import json
+import sys
 
 import pytest
 
@@ -48,3 +49,17 @@ def test_failed_staging_keeps_old_index(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="disk full"):
         refresh.refresh(dt.date(2026, 8, 1), dt.date(2026, 8, 1), raw, index)
     assert len(InvertedIndex.load(index)) == 0
+
+
+def test_recent_days_chooses_completed_utc_days(monkeypatch):
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 28, tzinfo=tz)
+
+    calls = []
+    monkeypatch.setattr(refresh.dt, "datetime", Clock)
+    monkeypatch.setattr(refresh, "refresh", lambda start, end: calls.append((start, end)))
+    monkeypatch.setattr(sys, "argv", ["refresh.py", "--recent-days", "3"])
+    refresh.main()
+    assert calls == [(dt.date(2026, 11, 25), dt.date(2026, 11, 27))]
