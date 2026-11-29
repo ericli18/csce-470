@@ -146,7 +146,10 @@ function App() {
     }
   }, [savedPapers])
 
-  const library = useMemo(() => mergePapers(everything, savedPapers), [everything, savedPapers])
+  const library = useMemo(
+    () => mergePapers(everything, savedPapers, (pmid) => starred.has(pmid) || archived.has(pmid)),
+    [everything, savedPapers, starred, archived],
+  )
   const remember = (item: Item) => setSavedPapers((previous) => [
     ...previous.filter((saved) => saved.paper.pmid !== item.paper.pmid), item,
   ])
