@@ -1,4 +1,5 @@
 import {
+  Archive02Icon,
   Delete02Icon,
   InboxIcon,
   Moon02Icon,
@@ -37,7 +38,7 @@ import {
 import { NewAlertDialog } from '@/components/new-alert-dialog'
 import type { Inbox } from '@/lib/papers'
 
-export type View = { kind: 'all' } | { kind: 'starred' } | { kind: 'alert'; id: number }
+export type View = { kind: 'all' } | { kind: 'starred' } | { kind: 'archived' } | { kind: 'alert'; id: number }
 
 type Props = {
   inboxes: Inbox[]
@@ -48,7 +49,7 @@ type Props = {
   starredCount: number
   dark: boolean
   onToggleDark: () => void
-  onCreateAlert: (query: string) => void
+  onCreateAlert: (query: string) => Promise<void>
   onDeleteAlert: (id: number) => void
 }
 
@@ -103,6 +104,16 @@ export function AppSidebar({
                 {starredCount > 0 && (
                   <SidebarMenuBadge className="text-muted-foreground">{starredCount}</SidebarMenuBadge>
                 )}
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={view.kind === 'archived'}
+                  onClick={() => onViewChange({ kind: 'archived' })}
+                  tooltip="Archived"
+                >
+                  <HugeiconsIcon icon={Archive02Icon} />
+                  <span>Archived</span>
+                </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>

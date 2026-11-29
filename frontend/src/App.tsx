@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { search as searchApi } from '@/api'
+import { createAlert as createAlertApi, deleteAlert as deleteAlertApi, getAlertFeed, listAlerts } from '@/api'
 import { AppSidebar, type View } from '@/components/app-sidebar'
 import { type Item, PaperList } from '@/components/paper-list'
 import { PaperView } from '@/components/paper-view'
@@ -8,14 +8,25 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { FEED_SINCE, type Inbox, initialRead, mockInboxes, type Paper, shortDate } from '@/lib/papers'
+import { type Inbox, type Paper } from '@/lib/papers'
+import { mergePapers, readSavedPapers, SAVED_PAPERS_KEY } from '@/lib/saved-papers'
 
-// UI mock: alerts and their papers come from src/mock/alerts.json, and
-// read/starred/archived state lives only in memory. "New alert" does try the
-// live /search endpoint so new inboxes have something in them.
-
-function useSet(initial: () => Set<string>) {
-  const [set, setSet] = useState(initial)
+function useSet(key: string) {
+  const [set, setSet] = useState<Set<string>>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+      return new Set(Array.isArray(saved) ? saved.filter((value): value is string => typeof value === 'string') : [])
+    } catch {
+      return new Set()
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify([...set]))
+    } catch {
+      // Continue using in-memory state if browser storage is unavailable.
+    }
+  }, [key, set])
   const toggle = useCallback(
     (key: string, on?: boolean) =>
       setSet((prev) => {
@@ -51,17 +62,55 @@ function useDarkMode() {
 }
 
 function App() {
-  const [inboxes, setInboxes] = useState<Inbox[]>(mockInboxes)
+  const [inboxes, setInboxes] = useState<Inbox[]>([])
   const [loading, setLoading] = useState<Set<number>>(new Set())
+  const [initialLoading, setInitialLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [feedErrors, setFeedErrors] = useState<Record<number, boolean>>({})
   const [view, setView] = useState<View>({ kind: 'all' })
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [query, setQuery] = useState('')
-  const [read, toggleRead] = useSet(() => initialRead(inboxes))
-  const [starred, toggleStar] = useSet(() => new Set())
-  const [archived, toggleArchived] = useSet(() => new Set())
+  const [read, toggleRead] = useSet('alertr.read')
+  const [starred, toggleStar] = useSet('alertr.starred')
+  const [archived, toggleArchived] = useSet('alertr.archived')
+  const [savedPapers, setSavedPapers] = useState<Item[]>(() => {
+    try { return readSavedPapers(localStorage) } catch { return [] }
+  })
+  const [storageError, setStorageError] = useState(false)
   const [dark, toggleDark] = useDarkMode()
   const isMobile = useIsMobile()
+
+  const loadFeed = useCallback(async (id: number) => {
+    setLoading((s) => new Set(s).add(id))
+    setFeedErrors((prev) => ({ ...prev, [id]: false }))
+    try {
+      const result = await getAlertFeed(id)
+      setInboxes((prev) => prev.map((i) => i.id === id ? { ...i, total: result.total, papers: result.results } : i))
+    } catch {
+      setFeedErrors((prev) => ({ ...prev, [id]: true }))
+    } finally {
+      setLoading((s) => {
+        const next = new Set(s)
+        next.delete(id)
+        return next
+      })
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    listAlerts().then((alerts) => {
+      if (!active) return
+      setInboxes(alerts.map((alert) => ({ ...alert, total: 0, papers: [] })))
+      alerts.forEach((alert) => { void loadFeed(alert.id) })
+    }).catch(() => {
+      if (active) setError('Could not load alerts. Check the API connection and reload the page.')
+    }).finally(() => {
+      if (active) setInitialLoading(false)
+    })
+    return () => { active = false }
+  }, [loadFeed])
 
   // Every paper across all alerts, newest first. A paper that matches more
   // than one alert shows up once, under the first alert it matched.
@@ -77,6 +126,31 @@ function App() {
     return out.sort((a, b) => b.paper.date.localeCompare(a.paper.date) || b.paper.score - a.paper.score)
   }, [inboxes])
 
+  // Preserve papers saved before snapshots were introduced, when still in a feed.
+  useEffect(() => {
+    setSavedPapers((previous) => {
+      const known = new Set(previous.map((item) => item.paper.pmid))
+      const missing = everything.filter((item) =>
+        (starred.has(item.paper.pmid) || archived.has(item.paper.pmid)) && !known.has(item.paper.pmid),
+      )
+      return missing.length ? [...previous, ...missing] : previous
+    })
+  }, [everything, starred, archived])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_PAPERS_KEY, JSON.stringify(savedPapers))
+      setStorageError(false)
+    } catch {
+      setStorageError(true)
+    }
+  }, [savedPapers])
+
+  const library = useMemo(() => mergePapers(everything, savedPapers), [everything, savedPapers])
+  const remember = (item: Item) => setSavedPapers((previous) => [
+    ...previous.filter((saved) => saved.paper.pmid !== item.paper.pmid), item,
+  ])
+
   const currentInbox = view.kind === 'alert' ? inboxes.find((i) => i.id === view.id) : undefined
 
   const items = useMemo(() => {
@@ -89,11 +163,11 @@ function App() {
         alertQuery: currentInbox!.query,
       }))
     } else if (view.kind === 'starred') {
-      list = everything.filter((i) => starred.has(i.paper.pmid))
+      list = library.filter((i) => starred.has(i.paper.pmid))
     } else {
-      list = everything
+      list = library
     }
-    list = list.filter((i) => !archived.has(i.paper.pmid))
+    list = list.filter((i) => view.kind === 'archived' ? archived.has(i.paper.pmid) : !archived.has(i.paper.pmid))
     // Keep the open paper in the Unread list even though opening marks it read.
     if (filter === 'unread') list = list.filter((i) => !read.has(i.paper.pmid) || i.paper.pmid === selected)
     const q = query.trim().toLowerCase()
@@ -102,13 +176,13 @@ function App() {
         [p.title, p.abstract, p.journal, ...(p.keywords ?? [])].some((s) => s?.toLowerCase().includes(q)),
       )
     return list
-  }, [view, currentInbox, everything, starred, archived, filter, read, selected, query])
+  }, [view, currentInbox, library, starred, archived, filter, read, selected, query])
 
   const unreadIn = useCallback(
     (inbox: Inbox) => inbox.papers.filter((p) => !read.has(p.pmid) && !archived.has(p.pmid)).length,
     [read, archived],
   )
-  const totalUnread = everything.filter((i) => !read.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
+  const totalUnread = library.filter((i) => !read.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
 
   const index = items.findIndex((i) => i.paper.pmid === selected)
   const current = index >= 0 ? items[index] : null
@@ -125,51 +199,55 @@ function App() {
     setView(v)
     setSelected(null)
     setQuery('')
+    setFilter('all')
   }
 
   function archive() {
     if (!current) return
     const next = items[index + 1] ?? items[index - 1]
-    toggleArchived(current.paper.pmid, true)
+    remember(current)
+    toggleArchived(current.paper.pmid, view.kind !== 'archived')
     open(next && next.paper.pmid !== current.paper.pmid ? next.paper.pmid : null)
   }
 
-  function createAlert(q: string) {
-    const id = Math.max(0, ...inboxes.map((i) => i.id)) + 1
-    setInboxes((prev) => [...prev, { id, query: q, created_at: new Date().toISOString(), total: 0, papers: [] }])
-    changeView({ kind: 'alert', id })
-    setLoading((s) => new Set(s).add(id))
-    searchApi(q, { since: FEED_SINCE })
-      .then((r) =>
-        setInboxes((prev) => prev.map((i) => (i.id === id ? { ...i, total: r.total, papers: r.results } : i))),
-      )
-      .catch(() => {
-        /* API offline: leave the inbox empty */
-      })
-      .finally(() =>
-        setLoading((s) => {
-          const next = new Set(s)
-          next.delete(id)
-          return next
-        }),
-      )
+  function star() {
+    if (!current) return
+    remember(current)
+    toggleStar(current.paper.pmid)
   }
 
-  function deleteAlert(id: number) {
-    setInboxes((prev) => prev.filter((i) => i.id !== id))
-    if (view.kind === 'alert' && view.id === id) changeView({ kind: 'all' })
+  async function createAlert(q: string) {
+    const alert = await createAlertApi(q)
+    setInboxes((prev) => [ { ...alert, total: 0, papers: [] }, ...prev ])
+    changeView({ kind: 'alert', id: alert.id })
+    void loadFeed(alert.id)
+  }
+
+  async function deleteAlert(id: number) {
+    setError('')
+    try {
+      await deleteAlertApi(id)
+      setInboxes((prev) => prev.filter((i) => i.id !== id))
+      if (view.kind === 'alert' && view.id === id) changeView({ kind: 'all' })
+    } catch {
+      setError('Could not delete this alert. Check the connection and try again.')
+    }
   }
 
   let title = 'All alerts'
   let subtitle = `${totalUnread} unread across ${inboxes.length} alerts`
   if (view.kind === 'starred') {
     title = 'Starred'
-    subtitle = `${starred.size} starred ${starred.size === 1 ? 'paper' : 'papers'}`
+    const count = library.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
+    subtitle = `${count} starred ${count === 1 ? 'paper' : 'papers'}`
+  } else if (view.kind === 'archived') {
+    title = 'Archived'
+    subtitle = 'Saved archived papers'
   } else if (currentInbox) {
     title = currentInbox.query
     subtitle = loading.has(currentInbox.id)
       ? 'Searching for new papers…'
-      : `${unreadIn(currentInbox)} unread · ${currentInbox.total.toLocaleString()} matches since ${shortDate(FEED_SINCE)}`
+      : `${unreadIn(currentInbox)} unread · ${currentInbox.total.toLocaleString()} matches in the 14 days ending on the latest indexed collection day`
   }
 
   const list = (
@@ -186,7 +264,9 @@ function App() {
       onFilterChange={setFilter}
       search={query}
       onSearchChange={setQuery}
-      loading={currentInbox ? loading.has(currentInbox.id) : false}
+      loading={view.kind === 'starred' || view.kind === 'archived' ? false : initialLoading || (currentInbox ? loading.has(currentInbox.id) : loading.size > 0)}
+      error={currentInbox && feedErrors[currentInbox.id] ? 'Could not load this feed.' : undefined}
+      onRetry={currentInbox && feedErrors[currentInbox.id] ? () => { void loadFeed(currentInbox.id) } : undefined}
     />
   )
 
@@ -195,8 +275,9 @@ function App() {
       item={current}
       read={current ? read.has(current.paper.pmid) : false}
       starred={current ? starred.has(current.paper.pmid) : false}
+      archived={view.kind === 'archived'}
       onToggleRead={() => current && toggleRead(current.paper.pmid)}
-      onToggleStar={() => current && toggleStar(current.paper.pmid)}
+      onToggleStar={star}
       onArchive={archive}
       onPrev={index > 0 ? () => open(items[index - 1].paper.pmid) : undefined}
       onNext={index >= 0 && index < items.length - 1 ? () => open(items[index + 1].paper.pmid) : undefined}
@@ -213,13 +294,18 @@ function App() {
           onViewChange={changeView}
           unread={unreadIn}
           totalUnread={totalUnread}
-          starredCount={starred.size}
+          starredCount={library.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length}
           dark={dark}
           onToggleDark={toggleDark}
           onCreateAlert={createAlert}
           onDeleteAlert={deleteAlert}
         />
         <SidebarInset className="min-w-0 overflow-hidden">
+          {error && <div role="alert" className="px-4 py-2 text-sm text-destructive">{error}</div>}
+          {storageError && <div role="alert" className="px-4 py-2 text-sm text-destructive">Saved papers cannot be stored in this browser; changes may be lost when you reload.</div>}
+          {!currentInbox && Object.entries(feedErrors).some(([id, failed]) => failed && inboxes.some((i) => i.id === Number(id))) && (
+            <div role="alert" className="px-4 py-2 text-sm text-destructive">Some feeds could not be loaded. Select an alert to retry.</div>
+          )}
           {isMobile ? (
             current ? reader : list
           ) : (
