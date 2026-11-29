@@ -27,6 +27,7 @@ type Props = {
   item: Item | null
   read: boolean
   starred: boolean
+  archived: boolean
   onToggleRead: () => void
   onToggleStar: () => void
   onArchive: () => void
@@ -39,6 +40,7 @@ export function PaperView({
   item,
   read,
   starred,
+  archived,
   onToggleRead,
   onToggleStar,
   onArchive,
@@ -57,7 +59,7 @@ export function PaperView({
     <div className="flex h-full min-w-0 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-1 px-3">
         {onBack && <ToolbarButton icon={ArrowLeft01Icon} label="Back to list" onClick={onBack} />}
-        <ToolbarButton icon={Archive02Icon} label="Archive" shortcut="e" onClick={onArchive} />
+        <ToolbarButton icon={Archive02Icon} label={archived ? 'Restore from archive' : 'Archive'} shortcut="e" onClick={onArchive} />
         <ToolbarButton
           icon={read ? Mail01Icon : MailOpen01Icon}
           label={read ? 'Mark as unread' : 'Mark as read'}
