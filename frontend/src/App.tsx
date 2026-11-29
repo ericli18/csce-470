@@ -10,8 +10,22 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { type Inbox, type Paper } from '@/lib/papers'
 
-function useSet(initial: () => Set<string>) {
-  const [set, setSet] = useState(initial)
+function useSet(key: string) {
+  const [set, setSet] = useState<Set<string>>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+      return new Set(Array.isArray(saved) ? saved.filter((value): value is string => typeof value === 'string') : [])
+    } catch {
+      return new Set()
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify([...set]))
+    } catch {
+      // Continue using in-memory state if browser storage is unavailable.
+    }
+  }, [key, set])
   const toggle = useCallback(
     (key: string, on?: boolean) =>
       setSet((prev) => {
@@ -56,9 +70,9 @@ function App() {
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [query, setQuery] = useState('')
-  const [read, toggleRead] = useSet(() => new Set())
-  const [starred, toggleStar] = useSet(() => new Set())
-  const [archived, toggleArchived] = useSet(() => new Set())
+  const [read, toggleRead] = useSet('alertr.read')
+  const [starred, toggleStar] = useSet('alertr.starred')
+  const [archived, toggleArchived] = useSet('alertr.archived')
   const [dark, toggleDark] = useDarkMode()
   const isMobile = useIsMobile()
 
@@ -123,7 +137,7 @@ function App() {
     } else {
       list = everything
     }
-    list = list.filter((i) => !archived.has(i.paper.pmid))
+    list = list.filter((i) => view.kind === 'archived' ? archived.has(i.paper.pmid) : !archived.has(i.paper.pmid))
     // Keep the open paper in the Unread list even though opening marks it read.
     if (filter === 'unread') list = list.filter((i) => !read.has(i.paper.pmid) || i.paper.pmid === selected)
     const q = query.trim().toLowerCase()
@@ -155,12 +169,13 @@ function App() {
     setView(v)
     setSelected(null)
     setQuery('')
+    setFilter('all')
   }
 
   function archive() {
     if (!current) return
     const next = items[index + 1] ?? items[index - 1]
-    toggleArchived(current.paper.pmid, true)
+    toggleArchived(current.paper.pmid, view.kind !== 'archived')
     open(next && next.paper.pmid !== current.paper.pmid ? next.paper.pmid : null)
   }
 
@@ -186,7 +201,11 @@ function App() {
   let subtitle = `${totalUnread} unread across ${inboxes.length} alerts`
   if (view.kind === 'starred') {
     title = 'Starred'
-    subtitle = `${starred.size} starred ${starred.size === 1 ? 'paper' : 'papers'}`
+    const count = everything.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length
+    subtitle = `${count} starred ${count === 1 ? 'paper' : 'papers'} in current feeds`
+  } else if (view.kind === 'archived') {
+    title = 'Archived'
+    subtitle = 'Archived papers in current feeds'
   } else if (currentInbox) {
     title = currentInbox.query
     subtitle = loading.has(currentInbox.id)
@@ -219,6 +238,7 @@ function App() {
       item={current}
       read={current ? read.has(current.paper.pmid) : false}
       starred={current ? starred.has(current.paper.pmid) : false}
+      archived={view.kind === 'archived'}
       onToggleRead={() => current && toggleRead(current.paper.pmid)}
       onToggleStar={() => current && toggleStar(current.paper.pmid)}
       onArchive={archive}
@@ -237,7 +257,7 @@ function App() {
           onViewChange={changeView}
           unread={unreadIn}
           totalUnread={totalUnread}
-          starredCount={starred.size}
+          starredCount={everything.filter((i) => starred.has(i.paper.pmid) && !archived.has(i.paper.pmid)).length}
           dark={dark}
           onToggleDark={toggleDark}
           onCreateAlert={createAlert}
