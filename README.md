@@ -15,6 +15,7 @@ uv sync                                           # install dependencies
 
 ```sh
 uv run pytest
+cd frontend && npm test   # frontend tests; needs Node 22.18+
 ```
 
 ## Get the data
@@ -54,7 +55,8 @@ The dates above are examples: choose the dates you need. The collector skips
 daily files already present, and the indexer skips files already indexed, so
 rerunning the same range resumes an interrupted collection. Existing daily
 files are not refreshed or corrected, so collect completed days rather than the
-current day. To check the last 7 completed UTC days for missing files instead:
+current day. To check the last 7 completed days (US Eastern time,
+which PubMed uses for Entrez dates) for missing files instead:
 
 ```sh
 uv run --directory src python refresh.py --recent-days 7
@@ -66,7 +68,7 @@ For automatic updates, run the collector in a separate terminal:
 uv run --directory src python collector_service.py
 ```
 
-It checks the last 14 completed UTC days on startup and every six hours, and
+It checks the last 14 completed US Eastern days on startup and every six hours, and
 retries failures after 15 minutes. It runs only while that process is running;
 press Ctrl+C to stop after the current refresh. Use `--help` for options. The
 collector and `refresh.py` share a lock to prevent overlapping refreshes. Do
@@ -79,7 +81,7 @@ is missing, or asks you to inspect and remove the backup if both exist.
 
 ## Run the frontend
 
-You need Node 20+. Start the API first (see above), then in another terminal:
+You need Node 22.18+ (the frontend tests import TypeScript files directly). Start the API first (see above), then in another terminal:
 
 ```sh
 cd frontend

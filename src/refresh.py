@@ -7,10 +7,15 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from indexer.index import INDEX_DIR, InvertedIndex
 from indexer.normalize import RAW_DIR
 from scripts import collect_pubmed
+
+# PubMed assigns Entrez dates in US Eastern time, so a day is complete only
+# once it has ended there.
+PUBMED_TZ = ZoneInfo("America/New_York")
 
 
 @contextmanager
@@ -31,7 +36,7 @@ def refresh_lock(index_dir: Path):
 def completed_range(days: int, today: dt.date | None = None) -> tuple[dt.date, dt.date]:
     if not 1 <= days <= 365:
         raise ValueError("days must be between 1 and 365")
-    end = (today or dt.datetime.now(dt.UTC).date()) - dt.timedelta(days=1)
+    end = (today or dt.datetime.now(PUBMED_TZ).date()) - dt.timedelta(days=1)
     return end - dt.timedelta(days=days - 1), end
 
 
@@ -90,7 +95,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("start", nargs="?", type=dt.date.fromisoformat, help="first Entrez date (YYYY-MM-DD)")
     parser.add_argument("end", nargs="?", type=dt.date.fromisoformat, help="last Entrez date, inclusive (YYYY-MM-DD)")
-    parser.add_argument("--recent-days", type=int, help="check the last 1 to 365 completed UTC days")
+    parser.add_argument("--recent-days", type=int, help="check the last 1 to 365 completed days (US Eastern time)")
     args = parser.parse_args()
     if args.recent_days is not None:
         if args.start or args.end or not 1 <= args.recent_days <= 365:

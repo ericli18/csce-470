@@ -18,10 +18,13 @@ export function readSavedPapers(storage: Storage): Item[] {
   }
 }
 
-/** Prefer the current feed's metadata, but retain saved papers absent from it. */
-export function mergePapers(current: Item[], saved: Item[]): Item[] {
+/**
+ * Prefer the current feed's metadata, but retain saved papers absent from it
+ * while they are still starred or archived.
+ */
+export function mergePapers(current: Item[], saved: Item[], isSaved: (pmid: string) => boolean): Item[] {
   const byId = new Map<string, Item>()
-  for (const item of [...current, ...saved]) {
+  for (const item of [...current, ...saved.filter((s) => isSaved(s.paper.pmid))]) {
     if (!byId.has(item.paper.pmid)) byId.set(item.paper.pmid, item)
   }
   return [...byId.values()].sort((a, b) => b.paper.date.localeCompare(a.paper.date) || b.paper.score - a.paper.score)

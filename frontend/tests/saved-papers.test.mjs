@@ -12,11 +12,19 @@ const item = (pmid, title = 'Paper') => ({
 test('saved papers remain available when their feed disappears', () => {
   const paper = item('123')
   const storage = { getItem: (key) => key === SAVED_PAPERS_KEY ? JSON.stringify([paper]) : null }
-  assert.deepEqual(mergePapers([], readSavedPapers(storage)), [paper])
+  assert.deepEqual(mergePapers([], readSavedPapers(storage), () => true), [paper])
 })
 
 test('current feed metadata takes precedence over saved copies', () => {
-  assert.deepEqual(mergePapers([item('123', 'Current')], [item('123', 'Older')]), [item('123', 'Current')])
+  assert.deepEqual(mergePapers([item('123', 'Current')], [item('123', 'Older')], () => true), [item('123', 'Current')])
+})
+
+test('saved copies that are no longer starred or archived are dropped', () => {
+  const stillSaved = new Set(['2'])
+  assert.deepEqual(
+    mergePapers([item('3')], [item('1'), item('2')], (pmid) => stillSaved.has(pmid)).map((i) => i.paper.pmid),
+    ['3', '2'],
+  )
 })
 
 test('invalid or inaccessible storage does not crash the app', () => {
