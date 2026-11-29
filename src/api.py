@@ -1,4 +1,6 @@
 import datetime
+import asyncio
+import logging
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
@@ -6,7 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Response
 
-from indexer.index import InvertedIndex
+from indexer.index import INDEX_DIR, InvertedIndex
 from models import Alert, AlertCreate, Result, SearchResponse
 from rerank import load_features, rerank
 from scorer import load_mesh, search
@@ -15,6 +17,8 @@ DB_PATH = Path(__file__).resolve().parent / "data" / "alerts.db"
 
 # The feed uses the last FEED_DAYS collection days, not the current date.
 FEED_DAYS = 14
+RELOAD_INTERVAL_SECONDS = 30
+logger = logging.getLogger(__name__)
 
 
 def latest_collection_day(index: InvertedIndex) -> datetime.date | None:
@@ -50,7 +54,7 @@ def init_db():
 
 @dataclass
 class Engine:
-    """Everything a search needs, loaded once at startup."""
+    """Everything a search needs, loaded together as a snapshot."""
 
     index: InvertedIndex
     descriptors: list[dict]
@@ -61,12 +65,51 @@ class Engine:
         return cls(InvertedIndex.load(), load_mesh(), load_features())
 
 
+def index_signature():
+    stat = (INDEX_DIR / "state.pkl").stat()
+    return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
+def reload_if_changed(app: FastAPI):
+    """Publish a new snapshot only if loading succeeds and the index stays stable."""
+    signature = index_signature()
+    if signature == app.state.index_signature:
+        return False
+    engine = Engine.load()
+    if index_signature() != signature:
+        raise RuntimeError("index changed while loading; retrying on the next check")
+    app.state.engine = engine
+    app.state.index_signature = signature
+    logger.info("Loaded updated index with %s documents", len(engine.index))
+    return True
+
+
+async def watch_index(app: FastAPI):
+    while True:
+        await asyncio.sleep(RELOAD_INTERVAL_SECONDS)
+        try:
+            await asyncio.to_thread(reload_if_changed, app)
+        except Exception:
+            logger.exception("Could not reload index; keeping the previous snapshot")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    signature = index_signature()
     app.state.engine = Engine.load()
-    app.state.latest = latest_collection_day(app.state.engine.index)
-    yield
+    if signature != index_signature():
+        raise RuntimeError("index changed during startup; restart the API")
+    app.state.index_signature = signature
+    watcher = asyncio.create_task(watch_index(app))
+    try:
+        yield
+    finally:
+        watcher.cancel()
+        try:
+            await watcher
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(title="Alertr", lifespan=lifespan)
@@ -86,7 +129,10 @@ def search_papers(
     mesh: bool = Query(True, description="expand the query with MeSH synonyms"),
     use_rerank: bool = Query(True, alias="rerank", description="boost stronger study types"),
 ):
-    eng: Engine = app.state.engine
+    return search_with_engine(app.state.engine, q, limit, since, until, mesh, use_rerank)
+
+
+def search_with_engine(eng: Engine, q, limit, since, until, mesh, use_rerank):
     idx = eng.index
 
     results = search(idx, q, eng.descriptors if mesh else None)
@@ -172,10 +218,12 @@ def alert_feed(
     ),
 ):
     alert = get_alert(alert_id)
+    engine: Engine = app.state.engine
+    latest = latest_collection_day(engine.index)
     until = None
-    if since is None and app.state.latest is not None:
-        since = app.state.latest - datetime.timedelta(days=FEED_DAYS - 1)
-        until = app.state.latest
-    return search_papers(
-        q=alert.query, limit=limit, since=since, until=until, mesh=True, use_rerank=True
+    if since is None and latest is not None:
+        since = latest - datetime.timedelta(days=FEED_DAYS - 1)
+        until = latest
+    return search_with_engine(
+        engine, q=alert.query, limit=limit, since=since, until=until, mesh=True, use_rerank=True
     )
