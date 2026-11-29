@@ -23,8 +23,22 @@ export type SearchResponse = { query: string; total: number; results: Result[] }
 
 export type Alert = { id: number; query: string; created_at: string }
 
+function browserKey(): string {
+  const storageKey = 'alertr.browserKey'
+  const saved = localStorage.getItem(storageKey)
+  if (saved && /^[0-9a-f]{64}$/.test(saved)) return saved
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  localStorage.setItem(storageKey, key)
+  return key
+}
+
+function alertHeaders(): Record<string, string> {
+  return { 'X-Alertr-Key': browserKey() }
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(BASE + path)
+  const res = await fetch(BASE + path, { headers: path.startsWith('/alerts') ? alertHeaders() : undefined })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   return res.json() as Promise<T>
 }
@@ -32,7 +46,7 @@ async function get<T>(path: string): Promise<T> {
 async function mutate<T>(path: string, method: 'POST' | 'DELETE', body?: unknown): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: { ...alertHeaders(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
