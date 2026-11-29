@@ -28,6 +28,8 @@ type Props = {
   search: string
   onSearchChange: (s: string) => void
   loading?: boolean
+  error?: string
+  onRetry?: () => void
 }
 
 export function PaperList({
@@ -44,6 +46,8 @@ export function PaperList({
   search,
   onSearchChange,
   loading,
+  error,
+  onRetry,
 }: Props) {
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -81,6 +85,10 @@ export function PaperList({
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
           <ListSkeleton />
+        ) : error ? (
+          <div role="alert" className="p-6 text-sm text-destructive">
+            {error} <button type="button" className="underline" onClick={onRetry}>Try again</button>
+          </div>
         ) : items.length === 0 ? (
           <Empty className="py-16">
             <EmptyHeader>

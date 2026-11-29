@@ -87,8 +87,7 @@ def search(term):
     if int(res["count"]) <= len(res["idlist"]):
         return res["idlist"]
     if "medline[sb]" in term:
-        print(f"  WARNING {term}: {res['count']} hits, only {len(res['idlist'])} retrievable", flush=True)
-        return res["idlist"]
+        raise RuntimeError(f"{term}: {res['count']} hits, only {len(res['idlist'])} retrievable; refusing incomplete day")
     return search(f"{term} AND medline[sb]") + search(f"{term} NOT medline[sb]")
 
 
