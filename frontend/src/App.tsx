@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { search as searchApi } from '@/api'
+import { createAlert as createAlertApi, deleteAlert as deleteAlertApi, getAlertFeed, listAlerts } from '@/api'
 import { AppSidebar, type View } from '@/components/app-sidebar'
 import { type Item, PaperList } from '@/components/paper-list'
 import { PaperView } from '@/components/paper-view'
@@ -8,11 +8,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { FEED_SINCE, type Inbox, initialRead, mockInboxes, type Paper, shortDate } from '@/lib/papers'
-
-// UI mock: alerts and their papers come from src/mock/alerts.json, and
-// read/starred/archived state lives only in memory. "New alert" does try the
-// live /search endpoint so new inboxes have something in them.
+import { type Inbox, type Paper } from '@/lib/papers'
 
 function useSet(initial: () => Set<string>) {
   const [set, setSet] = useState(initial)
@@ -51,17 +47,51 @@ function useDarkMode() {
 }
 
 function App() {
-  const [inboxes, setInboxes] = useState<Inbox[]>(mockInboxes)
+  const [inboxes, setInboxes] = useState<Inbox[]>([])
   const [loading, setLoading] = useState<Set<number>>(new Set())
+  const [initialLoading, setInitialLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [feedErrors, setFeedErrors] = useState<Record<number, boolean>>({})
   const [view, setView] = useState<View>({ kind: 'all' })
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [query, setQuery] = useState('')
-  const [read, toggleRead] = useSet(() => initialRead(inboxes))
+  const [read, toggleRead] = useSet(() => new Set())
   const [starred, toggleStar] = useSet(() => new Set())
   const [archived, toggleArchived] = useSet(() => new Set())
   const [dark, toggleDark] = useDarkMode()
   const isMobile = useIsMobile()
+
+  const loadFeed = useCallback(async (id: number) => {
+    setLoading((s) => new Set(s).add(id))
+    setFeedErrors((prev) => ({ ...prev, [id]: false }))
+    try {
+      const result = await getAlertFeed(id)
+      setInboxes((prev) => prev.map((i) => i.id === id ? { ...i, total: result.total, papers: result.results } : i))
+    } catch {
+      setFeedErrors((prev) => ({ ...prev, [id]: true }))
+    } finally {
+      setLoading((s) => {
+        const next = new Set(s)
+        next.delete(id)
+        return next
+      })
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    listAlerts().then((alerts) => {
+      if (!active) return
+      setInboxes(alerts.map((alert) => ({ ...alert, total: 0, papers: [] })))
+      alerts.forEach((alert) => { void loadFeed(alert.id) })
+    }).catch(() => {
+      if (active) setError('Could not load alerts. Check the API connection and reload the page.')
+    }).finally(() => {
+      if (active) setInitialLoading(false)
+    })
+    return () => { active = false }
+  }, [loadFeed])
 
   // Every paper across all alerts, newest first. A paper that matches more
   // than one alert shows up once, under the first alert it matched.
@@ -134,30 +164,22 @@ function App() {
     open(next && next.paper.pmid !== current.paper.pmid ? next.paper.pmid : null)
   }
 
-  function createAlert(q: string) {
-    const id = Math.max(0, ...inboxes.map((i) => i.id)) + 1
-    setInboxes((prev) => [...prev, { id, query: q, created_at: new Date().toISOString(), total: 0, papers: [] }])
-    changeView({ kind: 'alert', id })
-    setLoading((s) => new Set(s).add(id))
-    searchApi(q, { since: FEED_SINCE })
-      .then((r) =>
-        setInboxes((prev) => prev.map((i) => (i.id === id ? { ...i, total: r.total, papers: r.results } : i))),
-      )
-      .catch(() => {
-        /* API offline: leave the inbox empty */
-      })
-      .finally(() =>
-        setLoading((s) => {
-          const next = new Set(s)
-          next.delete(id)
-          return next
-        }),
-      )
+  async function createAlert(q: string) {
+    const alert = await createAlertApi(q)
+    setInboxes((prev) => [ { ...alert, total: 0, papers: [] }, ...prev ])
+    changeView({ kind: 'alert', id: alert.id })
+    void loadFeed(alert.id)
   }
 
-  function deleteAlert(id: number) {
-    setInboxes((prev) => prev.filter((i) => i.id !== id))
-    if (view.kind === 'alert' && view.id === id) changeView({ kind: 'all' })
+  async function deleteAlert(id: number) {
+    setError('')
+    try {
+      await deleteAlertApi(id)
+      setInboxes((prev) => prev.filter((i) => i.id !== id))
+      if (view.kind === 'alert' && view.id === id) changeView({ kind: 'all' })
+    } catch {
+      setError('Could not delete this alert. Check the connection and try again.')
+    }
   }
 
   // Mail-style keyboard shortcuts.
@@ -209,7 +231,7 @@ function App() {
     title = currentInbox.query
     subtitle = loading.has(currentInbox.id)
       ? 'Searching for new papers…'
-      : `${unreadIn(currentInbox)} unread · ${currentInbox.total.toLocaleString()} matches since ${shortDate(FEED_SINCE)}`
+      : `${unreadIn(currentInbox)} unread · ${currentInbox.total.toLocaleString()} matches in the 14 days before the latest indexed paper`
   }
 
   const list = (
@@ -226,7 +248,9 @@ function App() {
       onFilterChange={setFilter}
       search={query}
       onSearchChange={setQuery}
-      loading={currentInbox ? loading.has(currentInbox.id) : false}
+      loading={initialLoading || (currentInbox ? loading.has(currentInbox.id) : loading.size > 0)}
+      error={currentInbox && feedErrors[currentInbox.id] ? 'Could not load this feed.' : undefined}
+      onRetry={currentInbox && feedErrors[currentInbox.id] ? () => { void loadFeed(currentInbox.id) } : undefined}
     />
   )
 
@@ -260,6 +284,10 @@ function App() {
           onDeleteAlert={deleteAlert}
         />
         <SidebarInset className="min-w-0 overflow-hidden">
+          {error && <div role="alert" className="px-4 py-2 text-sm text-destructive">{error}</div>}
+          {!currentInbox && Object.entries(feedErrors).some(([id, failed]) => failed && inboxes.some((i) => i.id === Number(id))) && (
+            <div role="alert" className="px-4 py-2 text-sm text-destructive">Some feeds could not be loaded. Select an alert to retry.</div>
+          )}
           {isMobile ? (
             current ? reader : list
           ) : (

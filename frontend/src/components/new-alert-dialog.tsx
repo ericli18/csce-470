@@ -22,16 +22,26 @@ const EXAMPLES = [
   'gum disease and heart disease',
 ]
 
-export function NewAlertDialog({ onCreate }: { onCreate: (query: string) => void }) {
+export function NewAlertDialog({ onCreate }: { onCreate: (query: string) => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const trimmed = query.trim()
 
-  function submit() {
-    if (!trimmed) return
-    onCreate(trimmed)
-    setQuery('')
-    setOpen(false)
+  async function submit() {
+    if (!trimmed || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await onCreate(trimmed)
+      setQuery('')
+      setOpen(false)
+    } catch {
+      setError('Could not create this alert. Check the connection and try again.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -76,10 +86,11 @@ export function NewAlertDialog({ onCreate }: { onCreate: (query: string) => void
               </Badge>
             ))}
           </div>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter className="pt-2">
             <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>
-            <Button type="submit" disabled={!trimmed}>
-              Create alert
+            <Button type="submit" disabled={!trimmed || saving}>
+              {saving ? 'Creating…' : 'Create alert'}
             </Button>
           </DialogFooter>
         </form>
