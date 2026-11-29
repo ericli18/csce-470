@@ -51,11 +51,11 @@ def test_failed_staging_keeps_old_index(tmp_path, monkeypatch):
     assert len(InvertedIndex.load(index)) == 0
 
 
-def test_recent_days_chooses_completed_utc_days(monkeypatch):
+def test_recent_days_chooses_completed_eastern_days(monkeypatch):
     class Clock(dt.datetime):
         @classmethod
         def now(cls, tz=None):
-            return cls(2026, 11, 28, tzinfo=tz)
+            return cls(2026, 11, 28, 12, tzinfo=dt.UTC).astimezone(tz)
 
     calls = []
     monkeypatch.setattr(refresh.dt, "datetime", Clock)
@@ -63,6 +63,18 @@ def test_recent_days_chooses_completed_utc_days(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["refresh.py", "--recent-days", "3"])
     refresh.main()
     assert calls == [(dt.date(2026, 11, 25), dt.date(2026, 11, 27))]
+
+
+def test_completed_range_waits_for_the_eastern_day_to_end(monkeypatch):
+    # 02:00 UTC on Nov 28 is still Nov 27 in New York, where PubMed assigns
+    # Entrez dates, so Nov 27 is not complete yet.
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 28, 2, tzinfo=dt.UTC).astimezone(tz)
+
+    monkeypatch.setattr(refresh.dt, "datetime", Clock)
+    assert refresh.completed_range(2) == (dt.date(2026, 11, 25), dt.date(2026, 11, 26))
 
 
 def test_refresh_lock_rejects_overlap_and_releases(tmp_path):

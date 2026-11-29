@@ -27,7 +27,7 @@ def run(stop: threading.Event, days: int, interval: float, retry: float):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--days", type=int, default=14, help="completed UTC days to check (1-365, default 14)")
+    parser.add_argument("--days", type=int, default=14, help="completed US Eastern days to check (1-365, default 14)")
     parser.add_argument("--interval-hours", type=float, default=6, help="hours between successful checks (default 6)")
     parser.add_argument("--retry-minutes", type=float, default=15, help="minutes between failed checks (default 15)")
     args = parser.parse_args()
