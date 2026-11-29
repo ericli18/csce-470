@@ -32,6 +32,11 @@ def load_features():
             "pub_types": doc.meta.get("pub_types") or [],
             "mesh": mesh_names,
             "title_words": set(tokenize(doc.title, stem=False)),
+            "abstract": doc.abstract,
+            "journal": doc.meta.get("journal"),
+            "keywords": [k for k in doc.meta.get("keywords") or [] if k],
+            "n_authors": doc.meta.get("n_authors"),
+            "doi": doc.meta.get("doi"),
         }
     return features
 

@@ -11,6 +11,12 @@ export type Result = {
   score: number
   pub_types: string[]
   url: string
+  abstract: string
+  journal: string | null
+  keywords: string[]
+  mesh: string[]
+  n_authors: number | null
+  doi: string | null
 }
 
 export type SearchResponse = { query: string; total: number; results: Result[] }
