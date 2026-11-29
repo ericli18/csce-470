@@ -1,12 +1,14 @@
 import datetime
 import asyncio
+import hashlib
 import logging
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 
 from indexer.index import INDEX_DIR, InvertedIndex
 from models import Alert, AlertCreate, Result, SearchResponse
@@ -47,9 +49,24 @@ def init_db():
             """CREATE TABLE IF NOT EXISTS alerts (
                 id INTEGER PRIMARY KEY,
                 query TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                owner TEXT
             )"""
         )
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(alerts)")}
+        if "owner" not in columns:
+            conn.execute("ALTER TABLE alerts ADD COLUMN owner TEXT")
+
+
+def alert_owner(token: Annotated[str, Header(alias="X-Alertr-Key", pattern=r"^[0-9a-f]{64}$")]) -> str:
+    """Hash the browser's bearer key and claim any pre-migration alerts once."""
+    owner = hashlib.sha256(token.encode("ascii")).hexdigest()
+    with closing(db()) as conn, conn:
+        conn.execute("UPDATE alerts SET owner = ? WHERE owner IS NULL", (owner,))
+    return owner
+
+
+Owner = Annotated[str, Depends(alert_owner)]
 
 
 @dataclass
@@ -175,35 +192,35 @@ def search_with_engine(eng: Engine, q, limit, since, until, mesh, use_rerank):
 # --- alerts ---
 
 
-def get_alert(alert_id: int) -> Alert:
+def get_alert(alert_id: int, owner: str) -> Alert:
     with closing(db()) as conn:
-        row = conn.execute("SELECT * FROM alerts WHERE id = ?", (alert_id,)).fetchone()
+        row = conn.execute("SELECT id, query, created_at FROM alerts WHERE id = ? AND owner = ?", (alert_id, owner)).fetchone()
     if row is None:
         raise HTTPException(404, "alert not found")
     return Alert(**row)
 
 
 @app.post("/alerts", response_model=Alert, status_code=201)
-def create_alert(body: AlertCreate):
+def create_alert(body: AlertCreate, owner: Owner):
     created_at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
     with closing(db()) as conn, conn:
         cur = conn.execute(
-            "INSERT INTO alerts (query, created_at) VALUES (?, ?)", (body.query, created_at)
+            "INSERT INTO alerts (query, created_at, owner) VALUES (?, ?, ?)", (body.query, created_at, owner)
         )
-    return get_alert(cur.lastrowid)
+    return get_alert(cur.lastrowid, owner)
 
 
 @app.get("/alerts", response_model=list[Alert])
-def list_alerts():
+def list_alerts(owner: Owner):
     with closing(db()) as conn:
-        rows = conn.execute("SELECT * FROM alerts ORDER BY id DESC").fetchall()
+        rows = conn.execute("SELECT id, query, created_at FROM alerts WHERE owner = ? ORDER BY id DESC", (owner,)).fetchall()
     return [Alert(**r) for r in rows]
 
 
 @app.delete("/alerts/{alert_id}", status_code=204)
-def delete_alert(alert_id: int):
+def delete_alert(alert_id: int, owner: Owner):
     with closing(db()) as conn, conn:
-        cur = conn.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
+        cur = conn.execute("DELETE FROM alerts WHERE id = ? AND owner = ?", (alert_id, owner))
     if cur.rowcount == 0:
         raise HTTPException(404, "alert not found")
     return Response(status_code=204)
@@ -212,12 +229,13 @@ def delete_alert(alert_id: int):
 @app.get("/alerts/{alert_id}/feed", response_model=SearchResponse)
 def alert_feed(
     alert_id: int,
+    owner: Owner,
     limit: int = Query(20, ge=1, le=100),
     since: datetime.date | None = Query(
         None, description=f"defaults to the last {FEED_DAYS} days of data"
     ),
 ):
-    alert = get_alert(alert_id)
+    alert = get_alert(alert_id, owner)
     engine: Engine = app.state.engine
     latest = latest_collection_day(engine.index)
     until = None

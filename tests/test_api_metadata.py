@@ -23,10 +23,10 @@ def test_search_and_feed_include_paper_metadata(monkeypatch):
     idx.files = {"2026-08-01.jsonl.gz"}
     monkeypatch.setattr(rerank, "iter_documents", lambda: iter([doc, missing]))
     monkeypatch.setattr(api.app.state, "engine", api.Engine(idx, [], rerank.load_features()), raising=False)
-    monkeypatch.setattr(api, "get_alert", lambda _: Alert(id=1, query="heart", created_at="2026-08-01T00:00:00Z"))
+    monkeypatch.setattr(api, "get_alert", lambda *_: Alert(id=1, query="heart", created_at="2026-08-01T00:00:00Z"))
 
     search = api.search_papers(q="heart", limit=20, since=None, until=None, mesh=False, use_rerank=True)
-    feed = api.alert_feed(alert_id=1, limit=20, since=None)
+    feed = api.alert_feed(alert_id=1, owner="test", limit=20, since=None)
     for response in (search, feed):
         results = {result.pmid: result for result in response.results}
         paper = results["123"]
@@ -50,8 +50,8 @@ def test_feed_uses_indexed_collection_day_and_excludes_outlier(monkeypatch):
     idx.files = {"2024-02-16.jsonl.gz", "not-a-date.jsonl.gz"}
     assert api.latest_collection_day(idx) == latest
     monkeypatch.setattr(api.app.state, "engine", api.Engine(idx, [], {}), raising=False)
-    monkeypatch.setattr(api, "get_alert", lambda _: Alert(id=1, query="heart", created_at="2024-02-16T00:00:00Z"))
-    feed = api.alert_feed(alert_id=1, limit=20, since=None)
+    monkeypatch.setattr(api, "get_alert", lambda *_: Alert(id=1, query="heart", created_at="2024-02-16T00:00:00Z"))
+    feed = api.alert_feed(alert_id=1, owner="test", limit=20, since=None)
     assert [result.pmid for result in feed.results] == ["1"]
 
 
@@ -82,8 +82,8 @@ def test_index_reload_replaces_engine_only_after_success(tmp_path, monkeypatch):
 
     monkeypatch.setattr(api.Engine, "load", lambda: api.Engine(InvertedIndex.load(index_dir), [], {}))
     assert api.reload_if_changed(api.app)
-    monkeypatch.setattr(api, "get_alert", lambda _: Alert(id=1, query="heart", created_at="2026-08-01T00:00:00Z"))
-    assert [p.pmid for p in api.alert_feed(1, 20, None).results] == ["2"]
+    monkeypatch.setattr(api, "get_alert", lambda *_: Alert(id=1, query="heart", created_at="2026-08-01T00:00:00Z"))
+    assert [p.pmid for p in api.alert_feed(1, "test", 20, None).results] == ["2"]
 
 
 def test_watcher_retries_after_reload_failure(monkeypatch):

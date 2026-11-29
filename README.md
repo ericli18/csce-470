@@ -78,6 +78,14 @@ npm run dev
 
 Open http://localhost:5173. In dev, Vite forwards `/api/*` to the API at http://127.0.0.1:8000.
 
+Alerts are associated with a random key stored in the browser. They do not sync
+between browsers or devices, and clearing browser storage loses access to them.
+The key is a bearer credential: anyone who obtains it can access those alerts.
+When upgrading an existing alerts database, the first browser to make an alert
+request claims all pre-upgrade alerts. Open the app in the intended browser
+before exposing an existing database to anyone else. This is not account-based
+authentication; use HTTPS for any public deployment.
+
 ## Run the evaluation
 
 ```sh
