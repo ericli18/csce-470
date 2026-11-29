@@ -100,6 +100,10 @@ authentication; use HTTPS for any public deployment.
 ## Run the evaluation
 
 ```sh
-uv run --directory src python evaluate.py judge --start 2026-08-01 --end 2026-10-25 --topics t01,t02  # label papers by hand
-uv run --directory src python evaluate.py run --start 2026-08-01 --end 2026-10-25                     # print P@5 per topic
+uv run --directory src python evaluate.py judge --start 2026-11-22 --end 2026-11-29 --topics t01,t02  # judge papers manually
+uv run --directory src python evaluate.py run --start 2026-11-22 --end 2026-11-29 --topics t01,t02  # report P@5
 ```
+
+The end date is exclusive. Results are scored only for weeks with indexed data
+and fully judged top-k results. See `evaluation/results.md` for the pilot pool,
+reproducible commands, and limitations.

@@ -34,28 +34,58 @@ def test_alerts_split_ranking_into_weekly_top_k():
     assert alerts(RANKING, DATES, START, END, k=2) == {W1: ["a", "b"], W2: ["c", "y"], W3: ["z"]}
 
 
-TOPIC = [{"id": "t", "query": "q"}]
+TOPIC = [{"id": "t", "query": "q", "audience": "lay"}]
 
 
-def test_precision_skips_weeks_without_relevant_papers():
+def test_precision_includes_fully_judged_weeks_without_relevant_papers():
     qrels = {"t": {"a": 1, "b": 0, "c": 1, "y": 0, "z": 0}}
     r = evaluate(fake_rank, TOPIC, qrels, DATES, START, END, k=2)["t"]
-    # week 1: a, b -> 1/2; week 2: c, y -> 1/2; week 3 has no relevant paper, so it is skipped
-    assert r["p_at_k"] == 0.5
-    assert r["weeks"] == 2
+    # The third week is judged and has no relevant papers: its precision is 0.
+    assert r["p_at_k"] == 1 / 3
+    assert r["weeks"] == 3
     assert r["unjudged"] == 0.0
 
 
-def test_unjudged_alerts_count_as_not_relevant():
+def test_unjudged_alerts_exclude_week_from_scoring():
     qrels = {"t": {"a": 1}}
     r = evaluate(fake_rank, TOPIC, qrels, DATES, START, END, k=2)["t"]
-    assert r["p_at_k"] == 0.5  # only week 1 has a known relevant paper
+    assert r["p_at_k"] is None
+    assert r["weeks"] == 0
     assert r["unjudged"] == 4 / 5  # b, c, y, z
 
 
 def test_topic_without_judgments_has_no_score():
     r = evaluate(fake_rank, TOPIC, {}, DATES, START, END, k=2)["t"]
     assert r["p_at_k"] is None
+
+
+def test_report_does_not_claim_zero_without_judgments(capsys):
+    from evaluate import report
+    report({"system": fake_rank}, TOPIC, {}, DATES, START, END, 2)
+    assert "not available" in capsys.readouterr().out
+
+
+def test_production_ranking_applies_prior_and_excludes_retracted(monkeypatch):
+    import evaluate as module
+    monkeypatch.setattr(module, "load_mesh", lambda: [])
+    monkeypatch.setattr(module, "load_features", lambda: {
+        "a": {"pub_types": ["Case Reports"], "mesh": set(), "title_words": set()},
+        "b": {"pub_types": ["Meta-Analysis"], "mesh": set(), "title_words": set()},
+        "c": {"pub_types": ["Retracted Publication"], "mesh": set(), "title_words": set()},
+    })
+    monkeypatch.setattr(module, "search", lambda *_: [("a", 1.0), ("b", 1.0), ("c", 1.0)])
+    rankings = module.systems(None)
+    assert rankings["bm25+mesh+prior"]("query") == ["b", "a"]
+
+
+def test_save_qrels_to_selected_file_preserves_other_files(tmp_path):
+    from evaluate import save_qrels
+    other = tmp_path / "original.json"
+    other.write_text('{"existing": {}}')
+    selected = tmp_path / "selected.json"
+    save_qrels({"t": {"123": 1}}, selected)
+    assert load_json(selected) == {"t": {"123": 1}}
+    assert load_json(other) == {"existing": {}}
 
 
 def test_pool_merges_systems_and_skips_judged():
