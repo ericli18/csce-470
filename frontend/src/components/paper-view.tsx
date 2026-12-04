@@ -15,7 +15,6 @@ import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Kbd } from '@/components/ui/kbd'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -59,23 +58,21 @@ export function PaperView({
     <div className="flex h-full min-w-0 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-1 px-3">
         {onBack && <ToolbarButton icon={ArrowLeft01Icon} label="Back to list" onClick={onBack} />}
-        <ToolbarButton icon={Archive02Icon} label={archived ? 'Restore from archive' : 'Archive'} shortcut="e" onClick={onArchive} />
+        <ToolbarButton icon={Archive02Icon} label={archived ? 'Restore from archive' : 'Archive'} onClick={onArchive} />
         <ToolbarButton
           icon={read ? Mail01Icon : MailOpen01Icon}
           label={read ? 'Mark as unread' : 'Mark as read'}
-          shortcut="u"
           onClick={onToggleRead}
         />
         <ToolbarButton
           icon={StarIcon}
           label={starred ? 'Unstar' : 'Star'}
-          shortcut="s"
           onClick={onToggleStar}
           iconClassName={cn(starred && 'fill-amber-400 text-amber-400')}
         />
         <div aria-hidden className="mx-1 h-5 w-px bg-border" />
-        <ToolbarButton icon={ArrowUp01Icon} label="Previous" shortcut="k" onClick={onPrev} />
-        <ToolbarButton icon={ArrowDown01Icon} label="Next" shortcut="j" onClick={onNext} />
+        <ToolbarButton icon={ArrowUp01Icon} label="Previous" onClick={onPrev} />
+        <ToolbarButton icon={ArrowDown01Icon} label="Next" onClick={onNext} />
         <div className="flex-1" />
         <Button
           variant="outline"
@@ -141,13 +138,11 @@ export function PaperView({
 function ToolbarButton({
   icon,
   label,
-  shortcut,
   onClick,
   iconClassName,
 }: {
   icon: IconSvgElement
   label: string
-  shortcut?: string
   onClick?: () => void
   iconClassName?: string
 }) {
@@ -158,10 +153,7 @@ function ToolbarButton({
       >
         <HugeiconsIcon icon={icon} className={iconClassName} />
       </TooltipTrigger>
-      <TooltipContent>
-        {label}
-        {shortcut && <Kbd className="ml-1">{shortcut}</Kbd>}
-      </TooltipContent>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   )
 }

@@ -234,46 +234,6 @@ function App() {
     }
   }
 
-  // Mail-style keyboard shortcuts.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      const t = e.target as HTMLElement
-      if (t.closest('input, textarea, [role="dialog"], [role="menu"]')) return
-      const move = (d: number) => {
-        const next = items[index < 0 ? 0 : index + d]
-        if (next) open(next.paper.pmid)
-      }
-      switch (e.key) {
-        case 'j':
-        case 'ArrowDown':
-          move(1)
-          break
-        case 'k':
-        case 'ArrowUp':
-          move(-1)
-          break
-        case 's':
-          star()
-          break
-        case 'u':
-          if (current) toggleRead(current.paper.pmid)
-          break
-        case 'e':
-          archive()
-          break
-        case 'Escape':
-          setSelected(null)
-          break
-        default:
-          return
-      }
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
-
   let title = 'All alerts'
   let subtitle = `${totalUnread} unread across ${inboxes.length} alerts`
   if (view.kind === 'starred') {

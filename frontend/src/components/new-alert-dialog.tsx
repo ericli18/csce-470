@@ -72,12 +72,6 @@ export function NewAlertDialog({ onCreate }: { onCreate: (query: string) => Prom
             placeholder="e.g. does magnesium help with migraines"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                submit()
-              }
-            }}
           />
           <div className="flex flex-wrap gap-1.5">
             {EXAMPLES.map((ex) => (
